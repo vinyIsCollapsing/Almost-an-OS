@@ -160,17 +160,35 @@ void Shell::executeProcess(int id) {
                   << stateName(pcb->state) << ")\n";
         return;
     }
+    if (sys.gp.getRunning()) {
+        std::cout << "CPU busy: process " << sys.gp.getRunning()->id
+                  << " is running\n";
+        return;
+    }
 
+    // READY -> RUNNING
+    sys.gp.removeFromReady(id);
     pcb->state = ProcessState::RUNNING;
+    sys.gp.setRunning(pcb);
+
     sys.cpu.loadContext(pcb->context, pcb->pages);
-
     Interrupts result = sys.cpu.run(std::numeric_limits<int>::max());
-
     pcb->context = sys.cpu.saveContext();
-    pcb->state   = ProcessState::READY;
 
-    std::cout << "Process " << id << " stopped: "
-              << interruptName(result) << "\n";
+    sys.gp.setRunning(nullptr);
+
+    if (result == Interrupts::intSTOP) {
+        pcb->state = ProcessState::FINISHED;
+        std::cout << "Process " << id << " finished (STOP)\n";
+    } else if (result == Interrupts::intTimer) {
+        pcb->state = ProcessState::READY;
+        sys.gp.addToReady(pcb);
+        std::cout << "Process " << id << " suspended (timer)\n";
+    } else {
+        pcb->state = ProcessState::FINISHED;
+        std::cout << "Process " << id << " aborted: "
+                  << interruptName(result) << "\n";
+    }
 }
 
 void Shell::dumpProcess(int id) const {
@@ -180,16 +198,28 @@ void Shell::dumpProcess(int id) const {
         return;
     }
 
-    std::cout << "Process " << pcb->id << " (" << pcb->progName << ")\n";
-    std::cout << "  state: " << stateName(pcb->state) << "\n";
-    std::cout << "  pc:    " << pcb->context.pc << "\n";
-    std::cout << "  pages: ";
+    std::cout << "=== PCB of process " << pcb->id << " ===\n";
+    std::cout << "  progName: " << pcb->progName << "\n";
+    std::cout << "  state:    " << stateName(pcb->state) << "\n";
+    std::cout << "  pc:       " << pcb->context.pc << "\n";
+    std::cout << "  ir:       [" << opcodeName(pcb->context.ir.opc)
+              << ", " << pcb->context.ir.r1
+              << ", " << pcb->context.ir.r2
+              << ", " << pcb->context.ir.p << "]\n";
+    std::cout << "  regs:     ";
+    for (int i = 0; i < 10; ++i) {
+        std::cout << "r" << i << "=" << pcb->context.reg[i];
+        if (i < 9) std::cout << " ";
+    }
+    std::cout << "\n";
+    std::cout << "  pages:    ";
     for (int f : pcb->pages) std::cout << f << " ";
     std::cout << "\n";
 
+    std::cout << "\nMemory pages:\n";
     for (size_t i = 0; i < pcb->pages.size(); ++i) {
         int frame = pcb->pages[i];
-        std::cout << "\n  page " << i << " -> frame " << frame << "\n";
+        std::cout << "  page " << i << " -> frame " << frame << "\n";
         sys.mem.dump(frame * sys.gm.tamPg,
                      (frame + 1) * sys.gm.tamPg);
     }
@@ -201,6 +231,12 @@ void Shell::deallocateProcess(int id) {
         std::cout << "Process " << id << " not found\n";
         return;
     }
+
+    if (pcb->state == ProcessState::RUNNING) {
+        std::cout << "Cannot deallocate running process " << id << "\n";
+        return;
+    }
+    
     sys.gp.finish(id);
     std::cout << "Deallocated process " << id << "\n";
 }
