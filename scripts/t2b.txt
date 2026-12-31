@@ -1,0 +1,6 @@
+create factorialTrap
+create factorialTrap
+create fibonacci10
+wait
+list
+exit

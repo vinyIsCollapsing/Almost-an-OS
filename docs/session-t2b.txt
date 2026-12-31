@@ -1,0 +1,59 @@
+[CONSOLE] starting worker thread
+[SCHED] starting cpu thread
+Almost-an-OS (C++ port)
+Type 'help' for commands.
+> Created process id=0 (factorialTrap)
+> [SCHED] run id=0 (factorialTrap) pc=0
+[SCHED] id=0 slice expired pc=10
+[SCHED] run id=0 (factorialTrap) pc=10
+[SCHED] id=0Created process id= slice expired pc=112
+ (factorialTrap)
+[SCHED] run id=> 1 (factorialTrap) pc=0
+[SCHED] id=1 slice expired pc=10
+[SCHED] run id=0 (factorialTrap) pc=12
+[SCHED] id=0 slice expired pc=10
+[SCHED] run id=1 (factorialTrap) pc=10
+[SCHED] id=1 slice expired pc=12
+[SCHED] run id=0 (factorialTrap) pc=10
+[SCHED] id=0 slice expired pc=15
+[SCHED] run id=1 (factorialTrap) pc=12
+Created process id=2 (fibonacci10)
+[SCHED] id=> 1[SHELL] waiting for all processes to finish...
+ slice expired pc=10
+[SCHED] run id=0 (factorialTrap) pc=15
+[SCHED] id=0 blocked on IO
+[SCHED] run id=2 (fibonacci10) pc=0
+[SCHED] id=2 slice expired pc=10
+[SCHED] run id=1 (factorialTrap) pc=10
+[SCHED] id=1
+[CONSOLE OUT pid  slice expired pc=15
+0]: 5040
+[SCHED] run id=2 (fibonacci10) pc=10
+[SCHED] id=2 slice expired pc=10
+[SCHED] run id=1 (factorialTrap) pc=15
+[SCHED] id=1 blocked on IO
+[SCHED] run id=0 (factorialTrap) pc=17
+
+[CONSOLE OUT pid 1]: 5040
+[SCHED] id=0 finished (STOP)
+[SCHED] run id=2 (fibonacci10) pc=10
+[SCHED] id=2 slice expired pc=10
+[SCHED] run id=1 (factorialTrap) pc=17
+[SCHED] id=1 finished (STOP)
+[SCHED] run id=2 (fibonacci10) pc=10
+[SCHED] id=2 slice expired pc=10
+[SCHED] run id=2 (fibonacci10) pc=10
+[SCHED] id=2 slice expired pc=10
+[SCHED] run id=2 (fibonacci10) pc=10
+[SCHED] id=2 slice expired pc=10
+[SCHED] run id=2 (fibonacci10) pc=10
+[SCHED] id=2 slice expired pc=10
+[SCHED] run id=2 (fibonacci10) pc=10
+[SCHED] id=2 slice expired pc=10
+[SCHED] run id=2 (fibonacci10) pc=10
+[SCHED] id=2 slice expired pc=10
+[SCHED] run id=2 (fibonacci10) pc=10
+[SCHED] id=2 finished (STOP)
+[SHELL] all processes finished
+> (no processes)
+> 

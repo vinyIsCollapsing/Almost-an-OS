@@ -1,0 +1,7 @@
+create factorial
+create minimal
+create factorialSafe
+delta 5
+execAll
+wait
+exit

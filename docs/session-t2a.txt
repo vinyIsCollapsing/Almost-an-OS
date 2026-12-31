@@ -1,0 +1,23 @@
+[CONSOLE] starting worker thread
+[SCHED] starting cpu thread
+Almost-an-OS (C++ port)
+Type 'help' for commands.
+> Created process id=0 (factorial)
+> [SCHED] run id=0 (factorial) pc=0
+[SCHED] id=0 slice expired pc=6
+[SCHED] run id=0 (factorial) pc=6
+[SCHED] id=0 slice expired pc=4
+[SCHED] run id=0 (factorial) pc=4
+[SCHED] id=0 finished (STOP)
+Created process id=1 (minimal)
+> [SCHED] run id=1 (minimal) pc=0
+[SCHED] id=1 finished (STOP)
+Created process id=2 (factorialSafe)
+> [SCHED] run id=2 (factorialSafe) pc=0
+[SCHED] id=2 aborted: intInvalidAddress
+Delta set to 5 instructions
+> Unknown command: execAll
+Type 'help'
+> [SHELL] waiting for all processes to finish...
+[SHELL] all processes finished
+> 

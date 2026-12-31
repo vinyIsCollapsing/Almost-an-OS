@@ -5,11 +5,6 @@ course at PUCRS (Escola Politécnica). It includes a virtual machine with
 paged memory, a memory manager, a process manager, an interrupt/syscall
 layer and an interactive shell.
 
-> **Status:** Work in progress. This repository currently covers the
-> T1A milestone (paged memory + process creation) and part of T1B (interrupts
-> and synchronous `TRAP` syscalls). Scheduler (T2A) and concurrent I/O (T2B)
-> are planned next.
-
 ---
 
 ## AI disclosure
@@ -39,6 +34,13 @@ The virtual machine follows the PUCRS VM specification:
   `STOP`.
 - **Syscalls (`TRAP`):** `reg[8] == 1` → `IN`, `reg[8] == 2` → `OUT`,
   with the operand address in `reg[9]`.
+  - **Scheduling (T2A):** round-robin over a `ready` queue with a time slice
+  measured in instructions (`delta`).
+- **Concurrency (T2B):** three threads — shell, CPU/scheduler and
+  console/IO — sharing the process table. Processes move through `READY`,
+  `RUNNING` and `BLOCKED` states. `TRAP IN/OUT` block the process and
+  enqueue an `IORequest`; the console thread completes it and re-schedules
+  the process.
 
 The shell lets you create processes from built-in programs, list them,
 execute them, dump their PCB + memory, deallocate them and toggle an
@@ -81,17 +83,51 @@ instruction trace.
        +-------------+
 ```
 
+## Concurrency model (T2B)
+
+Three threads share the system:
+
+```text
+       +---------------------+      +---------------------+
+       |   Shell (main)      |      |   CPU thread        |
+       |   stdin -> command  |      |   Scheduler::cpuLoop|
+       +----------+----------+      +----------+----------+
+                  |                            |
+                  | submit(pcb)                |  run(delta)
+                  v                            v
+       +---------------------+      +---------------------+
+       |   ProcessManager    | <--> |   CPU               |
+       |   ready / running   |      |   CPUContext         |
+       +----------+----------+      +----------+----------+
+                  ^                            |
+                  | onIODone(pid)              | TRAP IN/OUT
+                  |                            v
+       +----------+----------+      +---------------------+
+       |   ConsoleDevice     | <--> |   SysCallHandler    |
+       |   stdin/stdout      |      |   translate + queue |
+       +---------------------+      +---------------------+
+```
+
 ---
 
 ## Project layout
 
 ```text
 .
+├── .gitignore
 ├── CMakeLists.txt
 ├── main.cpp
 ├── README.md
+├── docs/
+│   ├── session-t2a.txt         # recorded demo: round-robin scheduling (T2A)
+│   └── session-t2b.txt         # recorded demo: concurrent IO (T2B)
+├── scripts/
+│   ├── t2a.txt                 # scripted input for T2A demo
+│   └── t2b.txt                 # scripted input for T2B demo
 └── src/
     ├── System.hpp              # wires hardware and OS components
+    ├── devices/
+    │   └── ConsoleDevice.hpp   # worker thread consuming IORequest (IN/OUT)
     ├── hw/
     │   ├── Opcode.hpp          # instruction set + interrupt codes
     │   ├── Word.hpp            # memory word (opcode, r1, r2, p)
@@ -105,7 +141,9 @@ instruction trace.
     │   ├── ProcessManager.hpp  # create / finish / lookup processes
     │   ├── ProcessManager.cpp
     │   ├── InterruptHandler.hpp
-    │   ├── SysCallHandler.hpp  # TRAP IN/OUT (with address translation)
+    │   ├── SysCallHandler.hpp  # TRAP IN/OUT (translate + enqueue to console)
+    │   ├── Scheduler.hpp       # round-robin + CPU thread (condition_variable)
+    │   ├── Scheduler.cpp
     │   ├── Shell.hpp
     │   └── Shell.cpp           # interactive shell
     └── programs/
@@ -133,14 +171,17 @@ The executable reads commands from stdin. Type `help` to see the list.
 | Command                  | Description                                        |
 |--------------------------|----------------------------------------------------|
 | `programs`               | List available built-in programs                   |
-| `create <program>`       | Create a process from a named program              |
+| `create <program>`       | Create a process and auto-schedule it              |
 | `list`                   | List all processes (id, name, state, pc, pages)    |
 | `dump <id>`              | Dump the PCB and each memory page of the process   |
 | `deallocate <id>`        | Remove a process and free its frames               |
 | `dumpMem <start> <end>`  | Dump a physical memory region (inclusive)          |
-| `execute <id>`           | Run a process until `STOP`                         |
+| `wait`                   | Block until all processes finish                   |
+| `delta <n>`              | Set time slice in instructions                     |
+| `sched on\|off`          | Toggle scheduler trace output                      |
 | `trace on` / `trace off` | Toggle per-instruction trace                       |
 | `exit`                   | Quit                                               |
+
 
 ### Example session
 
@@ -221,7 +262,7 @@ translation work:
 9. Programs `minimal`, `factorialTrap`, `fibonacciTrap` and `bubbleSort`
    wrote to memory positions beyond their allocated pages, relying on the
    always-true `legal()` check from the original Java. With correct page
-   translation, those writes raise `intEnderecoInvalido`. Fixed by either
+   translation, those writes raise `intInvalidAddress`. Fixed by either
    padding the program tail with `DATA` or relocating its far positions
    into the program's own address range.
 
@@ -231,4 +272,4 @@ translation work:
 ## References
 
 - PUCRS Operating Systems course material (VM specification, scheduling and
-  concurrency assignments) — Prof. Fernando Luís Dotti.
+  concurrency assignments) - Prof. Fernando Luís Dotti.
