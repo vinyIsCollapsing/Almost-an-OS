@@ -13,6 +13,7 @@ add_executable(almost-os
     main.cpp
     src/hw/CPU.cpp
     src/os/ProcessManager.cpp
+    src/os/Scheduler.cpp
     src/os/Shell.cpp
 )
 

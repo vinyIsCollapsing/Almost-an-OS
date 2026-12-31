@@ -87,6 +87,24 @@ void Shell::run() {
             else if (mode == "off") sys.cpu.setDebug(false);
             else std::cout << "Usage: trace on|off\n";
         }
+        else if (cmd == "execAll") {
+            sys.sched.execAll();
+        }
+        else if (cmd == "delta") {
+            int d; iss >> d;
+            if (d > 0) {
+                sys.sched.setDelta(d);
+                std::cout << "Delta set to " << d << " instructions\n";
+            } else {
+                std::cout << "Usage: delta <positive_int>\n";
+            }
+        }
+        else if (cmd == "sched") {
+            std::string mode; iss >> mode;
+            if (mode == "on")  sys.sched.setVerbose(true);
+            else if (mode == "off") sys.sched.setVerbose(false);
+            else std::cout << "Usage: sched on|off\n";
+        }
         else {
             std::cout << "Unknown command: " << cmd << "\n";
             std::cout << "Type 'help'\n";
@@ -104,6 +122,9 @@ void Shell::printHelp() const {
         "  deallocate <id>       remove process\n"
         "  dumpMem <start> <end> dump memory region\n"
         "  execute <id>          execute process (run until STOP)\n"
+        "  execAll               round-robin all READY processes\n"
+        "  delta <n>             set time slice (instructions)\n"
+        "  sched on|off          toggle scheduler trace output\n"
         "  trace on|off          toggle instruction trace\n"
         "  exit                  quit\n";
 }
@@ -114,7 +135,7 @@ void Shell::listPrograms() const {
 }
 
 void Shell::listProcesses() const {
-    const auto& all = sys.gp.getAll();
+    const auto& all = sys.pm.getAll();
     if (all.empty()) {
         std::cout << "(no processes)\n";
         return;
@@ -140,7 +161,7 @@ void Shell::createProcess(const std::string& name) {
         std::cout << "Unknown program: " << name << "\n";
         return;
     }
-    auto pcb = sys.gp.create(*it->second, name);
+    auto pcb = sys.pm.create(*it->second, name);
     if (!pcb) {
         std::cout << "Failed to create process\n";
         return;
@@ -150,7 +171,7 @@ void Shell::createProcess(const std::string& name) {
 }
 
 void Shell::executeProcess(int id) {
-    auto pcb = sys.gp.getById(id);
+    auto pcb = sys.pm.getById(id);
     if (!pcb) {
         std::cout << "Process " << id << " not found\n";
         return;
@@ -160,39 +181,24 @@ void Shell::executeProcess(int id) {
                   << stateName(pcb->state) << ")\n";
         return;
     }
-    if (sys.gp.getRunning()) {
-        std::cout << "CPU busy: process " << sys.gp.getRunning()->id
+    if (sys.pm.getRunning()) {
+        std::cout << "CPU busy: process " << sys.pm.getRunning()->id
                   << " is running\n";
         return;
     }
 
-    // READY -> RUNNING
-    sys.gp.removeFromReady(id);
-    pcb->state = ProcessState::RUNNING;
-    sys.gp.setRunning(pcb);
-
-    sys.cpu.loadContext(pcb->context, pcb->pages);
-    Interrupts result = sys.cpu.run(std::numeric_limits<int>::max());
-    pcb->context = sys.cpu.saveContext();
-
-    sys.gp.setRunning(nullptr);
+    Interrupts result = sys.sched.executeToCompletion(pcb);
 
     if (result == Interrupts::intSTOP) {
-        pcb->state = ProcessState::FINISHED;
-        std::cout << "Process " << id << " finished (STOP)\n";
-    } else if (result == Interrupts::intTimer) {
-        pcb->state = ProcessState::READY;
-        sys.gp.addToReady(pcb);
-        std::cout << "Process " << id << " suspended (timer)\n";
+        std::cout << "Process " << id << " finished (STOP, deallocated)\n";
     } else {
-        pcb->state = ProcessState::FINISHED;
-        std::cout << "Process " << id << " aborted: "
+        std::cout << "Process " << id << " aborted (deallocated): "
                   << interruptName(result) << "\n";
     }
 }
 
 void Shell::dumpProcess(int id) const {
-    auto pcb = sys.gp.getById(id);
+    auto pcb = sys.pm.getById(id);
     if (!pcb) {
         std::cout << "Process " << id << " not found\n";
         return;
@@ -220,13 +226,13 @@ void Shell::dumpProcess(int id) const {
     for (size_t i = 0; i < pcb->pages.size(); ++i) {
         int frame = pcb->pages[i];
         std::cout << "  page " << i << " -> frame " << frame << "\n";
-        sys.mem.dump(frame * sys.gm.tamPg,
-                     (frame + 1) * sys.gm.tamPg);
+        sys.mem.dump(frame * sys.mm.tamPg,
+                     (frame + 1) * sys.mm.tamPg);
     }
 }
 
 void Shell::deallocateProcess(int id) {
-    auto pcb = sys.gp.getById(id);
+    auto pcb = sys.pm.getById(id);
     if (!pcb) {
         std::cout << "Process " << id << " not found\n";
         return;
@@ -237,7 +243,7 @@ void Shell::deallocateProcess(int id) {
         return;
     }
     
-    sys.gp.finish(id);
+    sys.pm.finish(id);
     std::cout << "Deallocated process " << id << "\n";
 }
 

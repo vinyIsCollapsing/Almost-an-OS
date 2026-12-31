@@ -5,6 +5,7 @@
 #include "os/ProcessManager.hpp"
 #include "os/InterruptHandler.hpp"
 #include "os/SysCallHandler.hpp"
+#include "os/Scheduler.hpp"
 
 class System {
 public:
@@ -12,13 +13,15 @@ public:
     InterruptHandler ih;
     SysCallHandler  sc;
     CPU             cpu;
-    MemoryManager   gm;
-    ProcessManager  gp;
+    MemoryManager   mm;
+    ProcessManager  pm;
+    Scheduler       sched;
 
     System(int memSize = 1024, int tamPg = 8)
         : mem(memSize),
           sc(mem),
           cpu(mem, ih, sc, tamPg),
-          gm(mem, tamPg),
-          gp(gm) {}
+          mm(mem, tamPg),
+          pm(mm),
+          sched(pm, cpu) {}
 };
