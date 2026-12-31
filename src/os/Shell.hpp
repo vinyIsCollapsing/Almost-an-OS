@@ -15,7 +15,6 @@ private:
     void listPrograms() const;
     void listProcesses() const;
     void createProcess(const std::string& name);
-    void executeProcess(int id);
     void dumpProcess(int id) const;
     void deallocateProcess(int id);
     void dumpMemory(int start, int end) const;

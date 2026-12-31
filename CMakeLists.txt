@@ -18,7 +18,9 @@ add_executable(almost-os
 )
 
 target_include_directories(almost-os PRIVATE src)
-
 target_compile_options(almost-os PRIVATE
     -Wall -Wextra -Wpedantic
 )
+
+find_package(Threads REQUIRED)
+target_link_libraries(almost-os PRIVATE Threads::Threads)

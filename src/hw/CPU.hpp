@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <atomic>
 #include <vector>
 #include <iostream>
 #include "Memory.hpp"
@@ -17,10 +18,11 @@ private:
     InterruptHandler& ih;
     SysCallHandler& sc;
     int tamPg;
-    bool debug = false;
+    std::atomic<bool> debug {false};
 
     CPUContext ctx;
     const std::vector<int>* pages = nullptr;
+    int currentPid = -1;
 
     bool legal(int physical) const {
         return physical >= 0 && physical < mem.tamMem;
@@ -48,11 +50,12 @@ public:
         int tamPg, bool dbg = false)
         : mem(m), ih(h), sc(s), tamPg(tamPg), debug(dbg) {}
 
-    void setDebug(bool d) { debug = d; }
+    void setDebug(bool d) { debug.store(d); }
 
-    void loadContext(const CPUContext& c, const std::vector<int>& p) {
+    void loadContext(const CPUContext& c, const std::vector<int>& p, int pid = -1) {
         ctx = c;
         pages = &p;
+        currentPid = pid;
     }
 
     CPUContext saveContext() const { return ctx; }

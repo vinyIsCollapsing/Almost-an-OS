@@ -27,7 +27,6 @@ std::shared_ptr<PCB> ProcessManager::create(const std::vector<Word>& program,
     }
 
     processes.push_back(pcb);
-    ready.push_back(pcb);       // Novo processo criado está pronto
     return pcb;
 }
 

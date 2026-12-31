@@ -1,5 +1,6 @@
 #include <iostream>
 #include <limits>
+#include <thread>
 #include "Scheduler.hpp"
 #include "../hw/Opcode.hpp"
 
@@ -16,78 +17,109 @@ static const char* interruptName(Interrupts i){
     return "?";
 }
 
-Interrupts Scheduler::executeToCompletion(std::shared_ptr<PCB> pcb) {
-    pm.removeFromReady(pcb->id);
-    pcb->state = ProcessState::RUNNING;
-    pm.setRunning(pcb);
-
-    cpu.loadContext(pcb->context, pcb->pages);
-    Interrupts result = cpu.run(std::numeric_limits<int>::max());
-    pcb->context = cpu.saveContext();
-    pm.setRunning(nullptr);
-
-    if (result == Interrupts::intSTOP) {
-        pm.finish(pcb->id);   // STOP deallocates
-    } else {
-        pm.finish(pcb->id);   // abort also deallocates
-    }
-    return result;
+void Scheduler::start() {
+    std::cout << "[SCHED] starting cpu thread\n" << std::flush;
+    running = true;
+    cpuThread = std::thread([this] { cpuLoop(); });
 }
 
-void Scheduler::execAll() {
-    if (verbose) {
-        std::cout << "=== execAll (delta=" << delta << " instructions) ===\n";
-        std::cout << "Note: programs using TRAP IN will block on stdin.\n";
-        std::cout << "Use 'trace on' to inspect individual instructions.\n";
+void Scheduler::stop() {
+    stopRequested = true;
+    running = false;
+    cv.notify_all();
+    if (cpuThread.joinable()) cpuThread.join();
+}
+
+void Scheduler::submit(std::shared_ptr<PCB> pcb) {
+    {
+        std::lock_guard<std::mutex> lk(mtx);
+        pm.addToReady(pcb);
     }
+    cv.notify_one();
+}
 
-    int slices = 0;
-    const int SAFETY_LIMIT = 100000;
+void Scheduler::onIODone(int pid) {
+    auto pcb = pm.getById(pid);
+    if (!pcb) return;
+    {
+        std::lock_guard<std::mutex> lk(mtx);
+        pcb->state = ProcessState::READY;
+        pm.addToReady(pcb);
+    }
+    cv.notify_one();
+}
 
-    while (!pm.getReady().empty()) {
-        auto pcb = pm.getReady().front();
-        pm.removeFromReady(pcb->id);
-        pcb->state = ProcessState::RUNNING;
-        pm.setRunning(pcb);
+void Scheduler::waitForAll() {
+    std::unique_lock<std::mutex> lk(mtx);
+    cv.wait(lk, [&] {
+        if (!pm.getReady().empty()) return false;
+        if (pm.getRunning() != nullptr) return false;
+        for (auto& p : pm.getAll()) {
+            if (p->state == ProcessState::BLOCKED) return false;
+        }
+        return true;
+    });
+}
+
+void Scheduler::cpuLoop() {
+    while (true) {
+        std::shared_ptr<PCB> pcb;
+        {
+            std::unique_lock<std::mutex> lk(mtx);
+            cv.wait(lk, [&] {
+                return stopRequested || !pm.getReady().empty();
+            });
+            if (stopRequested) break;
+            if (pm.getReady().empty()) continue;
+
+            pcb = pm.getReady().front();
+            pm.removeFromReady(pcb->id);
+            pcb->state = ProcessState::RUNNING;
+            pm.setRunning(pcb);
+        }
+
+        cpu.loadContext(pcb->context, pcb->pages, pcb->id);
 
         if (verbose) {
-            std::cout << "[SCHED] run  id=" << pcb->id
-                      << " (" << pcb->progName << ") pc=" << pcb->context.pc
-                      << "\n";
+            std::cout << "[SCHED] run id=" << pcb->id
+                      << " (" << pcb->progName << ")"
+                      << " pc=" << pcb->context.pc << "\n";
         }
 
-        cpu.loadContext(pcb->context, pcb->pages);
         Interrupts result = cpu.run(delta);
         pcb->context = cpu.saveContext();
-        pm.setRunning(nullptr);
 
-        if (result == Interrupts::intTimer) {
-            if (verbose) {
-                std::cout << "[SCHED] id=" << pcb->id
-                          << " slice expired (pc=" << pcb->context.pc << ")\n";
+        {
+            std::lock_guard<std::mutex> lk(mtx);
+            pm.setRunning(nullptr);
+
+            if (result == Interrupts::intTimer) {
+                if (verbose) {
+                    std::cout << "[SCHED] id=" << pcb->id
+                              << " slice expired pc=" << pcb->context.pc << "\n";
+                }
+                pcb->state = ProcessState::READY;
+                pm.addToReady(pcb);
+            } else if (result == Interrupts::intIO) {
+                if (verbose) {
+                    std::cout << "[SCHED] id=" << pcb->id
+                              << " blocked on IO\n";
+                }
+                pcb->state = ProcessState::BLOCKED;
+            } else if (result == Interrupts::intSTOP) {
+                if (verbose) {
+                    std::cout << "[SCHED] id=" << pcb->id << " finished (STOP)\n";
+                }
+                pm.finish(pcb->id);
+            } else {
+                if (verbose) {
+                    std::cout << "[SCHED] id=" << pcb->id << " aborted: "
+                              << interruptName(result) << "\n";
+                }
+                pm.finish(pcb->id);
             }
-            pcb->state = ProcessState::READY;
-            pm.addToReady(pcb);
-        } else if (result == Interrupts::intSTOP) {
-            if (verbose) {
-                std::cout << "[SCHED] id=" << pcb->id << " finished (STOP)\n";
-            }
-            pm.finish(pcb->id);
-        } else {
-            if (verbose) {
-                std::cout << "[SCHED] id=" << pcb->id << " aborted: "
-                          << interruptName(result) << "\n";
-            }
-            pm.finish(pcb->id);
         }
 
-        if (++slices > SAFETY_LIMIT) {
-            if (verbose) std::cout << "[SCHED] safety limit reached\n";
-            break;
-        }
-    }
-
-    if (verbose) {
-        std::cout << "=== execAll done (" << slices << " slices) ===\n";
+        cv.notify_all();  // wake waitForAll / submit
     }
 }

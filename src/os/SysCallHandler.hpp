@@ -2,6 +2,7 @@
 #include <iostream>
 #include "../hw/Memory.hpp"
 #include "../hw/CPUContext.hpp"
+#include "../devices/ConsoleDevice.hpp"
 
 struct SysCallResult {
     bool blocking = false;   // T2B: true if IN/OUT blocks
@@ -9,11 +10,13 @@ struct SysCallResult {
 
 class SysCallHandler {
     Memory& mem;
+    ConsoleDevice& console;
+
 public:
-    explicit SysCallHandler(Memory& m) : mem(m) {}
+    explicit SysCallHandler(Memory& m, ConsoleDevice& c) : mem(m), console(c) {}
 
     SysCallResult handle(CPUContext& ctx,
-                         const std::vector<int>& pages, int tamPg) {
+                         const std::vector<int>& pages, int tamPg, int currentPid) {
         int op    = ctx.reg[8];
         int param = ctx.reg[9];
 
@@ -25,20 +28,12 @@ public:
             return pages[pageNum] * tamPg + offset;
         };
 
-        if (op == 1) {  // IN
-            int addr = translate(param);
-            if (addr < 0) return {false};
-            int v;
-            std::cout << "[IN] value: ";
-            std::cin >> v;
-            mem.m[addr].p = v;
-            return {false};
-        }
-        if (op == 2) {  // OUT
-            int addr = translate(param);
-            if (addr < 0) return {false};
-            std::cout << "[OUT] " << mem.m[addr].p << "\n";
-            return {false};
+        if (op == 1 || op == 2) {
+            int phys = translate(param);
+            if (phys < 0) return {false};
+            IORequest req{currentPid, op, phys};
+            console.submit(req);
+            return {true};
         }
         return {false};
     }

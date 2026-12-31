@@ -151,12 +151,11 @@ Interrupts CPU::run(int delta) {
                 break;
 
             case Opcode::TRAP: {
-                SysCallResult r = sc.handle(ctx, *pages, tamPg);
+                SysCallResult r = sc.handle(ctx, *pages, tamPg, currentPid);
+                ctx.pc++;
                 if (r.blocking) {
-                    ctx.pc++;  // proceeds past the TRAP
                     return Interrupts::intIO;  // signals a block to the scheduler
                 }
-                ctx.pc++;
                 break;
             }
 

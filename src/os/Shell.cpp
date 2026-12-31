@@ -18,19 +18,6 @@ const char* stateName(ProcessState s) {
     return "?";
 }
 
-const char* interruptName(Interrupts i) {
-    switch (i) {
-        case Interrupts::noInterrupt:               return "noInterrupt";
-        case Interrupts::intInvalidAddress:         return "intInvalidAddress";
-        case Interrupts::intInvalidInstruction:     return "intInvalidInstruction";
-        case Interrupts::intOverflow:               return "intOverflow";
-        case Interrupts::intSTOP:                   return "intSTOP";
-        case Interrupts::intTimer:                  return "intTimer";
-        case Interrupts::intIO:                     return "intIO";
-    }
-    return "?";
-}
-
 const std::map<std::string, const std::vector<Word>*>& programTable() {
     static const std::map<std::string, const std::vector<Word>*> table = {
         {"factorial",     &Programs::factorial},
@@ -66,8 +53,8 @@ void Shell::run() {
             createProcess(name);
         }
         else if (cmd == "execute") {
-            int id; iss >> id;
-            executeProcess(id);
+            std::cout << "[SHELL] 'execute' is deprecated in T2B. "
+                << "Use 'create <program>' (auto-scheduled) or 'wait'.\n";
         }
         else if (cmd == "dump") {
             int id; iss >> id;
@@ -87,8 +74,10 @@ void Shell::run() {
             else if (mode == "off") sys.cpu.setDebug(false);
             else std::cout << "Usage: trace on|off\n";
         }
-        else if (cmd == "execAll") {
-            sys.sched.execAll();
+        else if (cmd == "wait") {
+            std::cout << "[SHELL] waiting for all processes to finish...\n";
+            sys.sched.waitForAll();
+            std::cout << "[SHELL] all processes finished\n";
         }
         else if (cmd == "delta") {
             int d; iss >> d;
@@ -121,8 +110,7 @@ void Shell::printHelp() const {
         "  dump <id>             dump process PCB and memory\n"
         "  deallocate <id>       remove process\n"
         "  dumpMem <start> <end> dump memory region\n"
-        "  execute <id>          execute process (run until STOP)\n"
-        "  execAll               round-robin all READY processes\n"
+        "  wait                  block until all processes finish\n"
         "  delta <n>             set time slice (instructions)\n"
         "  sched on|off          toggle scheduler trace output\n"
         "  trace on|off          toggle instruction trace\n"
@@ -135,6 +123,7 @@ void Shell::listPrograms() const {
 }
 
 void Shell::listProcesses() const {
+    std::lock_guard<std::mutex> lk(const_cast<Scheduler&>(sys.sched).getMutex());
     const auto& all = sys.pm.getAll();
     if (all.empty()) {
         std::cout << "(no processes)\n";
@@ -166,38 +155,13 @@ void Shell::createProcess(const std::string& name) {
         std::cout << "Failed to create process\n";
         return;
     }
+    sys.sched.submit(pcb);  // auto-schedule
     std::cout << "Created process id=" << pcb->id
               << " (" << name << ")\n";
 }
 
-void Shell::executeProcess(int id) {
-    auto pcb = sys.pm.getById(id);
-    if (!pcb) {
-        std::cout << "Process " << id << " not found\n";
-        return;
-    }
-    if (pcb->state != ProcessState::READY) {
-        std::cout << "Process " << id << " not READY (state="
-                  << stateName(pcb->state) << ")\n";
-        return;
-    }
-    if (sys.pm.getRunning()) {
-        std::cout << "CPU busy: process " << sys.pm.getRunning()->id
-                  << " is running\n";
-        return;
-    }
-
-    Interrupts result = sys.sched.executeToCompletion(pcb);
-
-    if (result == Interrupts::intSTOP) {
-        std::cout << "Process " << id << " finished (STOP, deallocated)\n";
-    } else {
-        std::cout << "Process " << id << " aborted (deallocated): "
-                  << interruptName(result) << "\n";
-    }
-}
-
 void Shell::dumpProcess(int id) const {
+    std::lock_guard<std::mutex> lk(const_cast<Scheduler&>(sys.sched).getMutex());
     auto pcb = sys.pm.getById(id);
     if (!pcb) {
         std::cout << "Process " << id << " not found\n";
@@ -232,21 +196,20 @@ void Shell::dumpProcess(int id) const {
 }
 
 void Shell::deallocateProcess(int id) {
+    std::lock_guard<std::mutex> lk(sys.sched.getMutex());
     auto pcb = sys.pm.getById(id);
-    if (!pcb) {
-        std::cout << "Process " << id << " not found\n";
+    if (!pcb) { std::cout << "Process " << id << " not found\n"; return; }
+    if (pcb->state == ProcessState::RUNNING ||
+        pcb->state == ProcessState::BLOCKED) {
+        std::cout << "Cannot deallocate process " << id
+                  << " (state=" << stateName(pcb->state) << ")\n";
         return;
     }
-
-    if (pcb->state == ProcessState::RUNNING) {
-        std::cout << "Cannot deallocate running process " << id << "\n";
-        return;
-    }
-    
     sys.pm.finish(id);
     std::cout << "Deallocated process " << id << "\n";
 }
 
 void Shell::dumpMemory(int start, int end) const {
+    std::lock_guard<std::mutex> lk(const_cast<Scheduler&>(sys.sched).getMutex());
     sys.mem.dump(start, end + 1);
 }
