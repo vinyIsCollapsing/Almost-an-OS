@@ -182,41 +182,74 @@ The executable reads commands from stdin. Type `help` to see the list.
 | `trace on` / `trace off` | Toggle per-instruction trace                       |
 | `exit`                   | Quit                                               |
 
+## Example sessions
 
-### Example session
-
+Recorded demos are under docs/.
+### T2A — round-robin scheduling
 ```text
-> programs
-  factorial
-  minimal
-  fibonacci10
-  factorialTrap
-  fibonacciTrap
-  factorialSafe
-  bubbleSort
 
 > create factorial
 Created process id=0 (factorial)
-
-> execute 0
-Process 0 stopped: intSTOP
-
-> dump 0
-Process 0 (factorial)
-  state: READY
-  pc:    10
-  pages: 0 1
-
-  page 0 -> frame 0
-0: [ LDI, 0, -1, 4 ]
+> create minimal
+Created process id=1 (minimal)
+> create factorialSafe
+Created process id=2 (factorialSafe)
+> delta 5
+Delta set to 5 instructions
+> execAll
+=== execAll (delta=5 instructions) ===
+[SCHED] run  id=0 (factorial) pc=0
+[SCHED] id=0 slice expired (pc=5)
+[SCHED] run  id=1 (minimal) pc=0
+[SCHED] id=1 slice expired (pc=5)
+[SCHED] run  id=2 (factorialSafe) pc=0
+[SCHED] id=2 slice expired (pc=5)
+[SCHED] run  id=0 (factorial) pc=5
 ...
-10: [ DATA, -1, -1, 24 ]      # 4! = 24
-
-> deallocate 0
-Deallocated process 0
-
-> exit
+[SCHED] id=0 finished (STOP)
+[SCHED] id=1 finished (STOP)
+[SCHED] id=2 finished (STOP)
+=== execAll done (N slices) ===
 ```
+
+### T2B — concurrent IO with threads
+```text
+
+> create factorialTrap
+Created process id=0 (factorialTrap)
+> create factorialTrap
+Created process id=1 (factorialTrap)
+[SCHED] run id=0 (factorialTrap) pc=0
+[SCHED] id=0 blocked on IO
+[SCHED] run id=1 (factorialTrap) pc=0
+[SCHED] id=1 blocked on IO
+
+[CONSOLE OUT pid 0]: 5040
+
+[CONSOLE OUT pid 1]: 5040
+
+[SCHED] run id=0 (factorialTrap) pc=15
+[SCHED] id=0 finished (STOP)
+[SCHED] run id=1 (factorialTrap) pc=15
+[SCHED] id=1 finished (STOP)
+
+> wait
+[SHELL] waiting for all processes to finish...
+[SHELL] all processes finished
+```
+
+For interactive demo with input:
+```text
+
+> create fibonacciTrap
+Created process id=0 (fibonacciTrap)
+[SCHED] run id=0 (fibonacciTrap) pc=0
+
+[CONSOLE IN pid 0]: 5
+```
+
+5 is written into the process's memory; the CPU thread wakes and
+continues, producing the first 5 Fibonacci numbers.
 
 ---
 
